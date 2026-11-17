@@ -45,6 +45,18 @@ final class ResignAppOperation: BasePipelineOperation<InstallAppOperationContext
         if context.overrideProvisioningProfile != nil {
             try ImportedProfileSigner.sign(at: appBundleURL, certificate: certificate, profiles: profiles)
             resignedAppURL = appBundleURL
+        } else if !context.customEntitlementsByBundleID.isEmpty, !context.useMainProfile,
+                  let resignedApp = ALTApplication(fileURL: appBundleURL) {
+            // SideSign keeps a profile entitlement only when the original binary declares it, which
+            // drops user-requested capabilities such as Increased Memory Limit when the app never
+            // had them. Sign with the profile entitlements instead (the profile was already
+            // filtered against what the team can grant). Needs proper testing.
+            let mappedProfiles = self.profilesByFinalBundleID(profiles,
+                                                              appBundle: resignedApp,
+                                                              mainBundleID: effectiveBundleId)
+            self.debugLog("[ResignAppOperation] Signing with profile entitlements (customizations enabled): \(mappedProfiles.keys.sorted())")
+            try ImportedProfileSigner.sign(at: appBundleURL, certificate: certificate, profiles: mappedProfiles)
+            resignedAppURL = appBundleURL
         } else {
             let team = try await AuthManager.shared.getAuthenticatedTeam()
             resignedAppURL = try await self.resignAppBundle(at: appBundleURL, team: team, certificate: certificate, profiles: Array(profiles.values))
@@ -54,9 +66,31 @@ final class ResignAppOperation: BasePipelineOperation<InstallAppOperationContext
         }
         
         self.debugLog("[ResignAppOperation] Resigned app \(self.context.bundleIdentifier) to \(resignedAppBundle.bundleIdentifier).")
+        self.verboseLog("[ResignAppOperation] Signed entitlements: \(resignedAppBundle.entitlements.keys.sorted())")
         self.setProgress(100)
         
         return resignedAppBundle
+    }
+
+    /// Re-keys the fetched profiles by the bundle ID each bundle ends up with after renaming, so
+    /// `ImportedProfileSigner` can look them up by the final IDs.
+    private func profilesByFinalBundleID(_ profiles: [String: ALTProvisioningProfile],
+                                         appBundle: ALTApplication,
+                                         mainBundleID: String) -> [String: ALTProvisioningProfile] {
+        let allProfiles = Array(profiles.values)
+        guard let mainProfile = profiles[mainBundleID] ?? allProfiles.first else {
+            return profiles
+        }
+
+        var mapped: [String: ALTProvisioningProfile] = [mainProfile.bundleIdentifier: mainProfile]
+        for appExtension in appBundle.appExtensions {
+            let extensionBundleID = appExtension.bundleIdentifier
+            let matchedProfile = allProfiles.first { $0.bundleIdentifier == extensionBundleID }
+                ?? allProfiles.first { extensionBundleID.hasSuffix($0.bundleIdentifier) || $0.bundleIdentifier.hasSuffix(extensionBundleID) }
+                ?? mainProfile
+            mapped[extensionBundleID] = matchedProfile
+        }
+        return mapped
     }
 
     
