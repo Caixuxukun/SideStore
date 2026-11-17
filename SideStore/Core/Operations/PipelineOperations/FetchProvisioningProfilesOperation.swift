@@ -304,8 +304,19 @@ private extension FetchProvisioningProfilesOperation{
             entitlements[key] = value
         }
         
-        guard let allowedFeatures = team.type.allowedFeatures else {
+        guard var allowedFeatures = team.type.allowedFeatures else {
             throw OperationError.invalidParameters("Cannot update features for unknown team type.")
+        }
+
+        // Apple grants the memory / virtual-address features to free personal teams as well:
+        // AltStore and Xcode Personal Team keep them, and SideSign's freeFeatures list is simply
+        // missing them. Add them back so the portal accepts the capabilities for free accounts too.
+        if team.type == .free {
+            allowedFeatures.formUnion([
+                ALTFeature.increasedMemoryLimit,
+                ALTFeature.increasedDebuggingMemoryLimit,
+                ALTFeature.extendedVirtualAddressing
+            ])
         }
         
         var targetFeatures: [ALTFeature: String] = [:]
@@ -360,6 +371,26 @@ private extension FetchProvisioningProfilesOperation{
             self.verboseLog("[FetchProvisioningProfiles] Updated features for App ID \(updated.bundleIdentifier).")
             return updated
         } catch {
+            // Not every free account accepts all memory features; retry with the well-supported
+            // Increased Memory Limit only instead of failing the whole refresh.
+            if team.type == .free {
+                var reducedFeatures = targetFeatures
+                reducedFeatures.removeValue(forKey: ALTFeature.increasedDebuggingMemoryLimit)
+                reducedFeatures.removeValue(forKey: ALTFeature.extendedVirtualAddressing)
+
+                if reducedFeatures != targetFeatures, !reducedFeatures.isEmpty {
+                    var retryAppID = appID
+                    retryAppID.features = reducedFeatures
+                    do {
+                        let updated = try await DeveloperPortalProxy.shared.updateAppID(retryAppID, team: team)
+                        self.debugLog("[FetchProvisioningProfiles] Retried features without the optional memory capabilities for \(updated.bundleIdentifier).")
+                        return updated
+                    } catch {
+                        self.debugLog("[FetchProvisioningProfiles] Retry without optional memory capabilities also failed: \(error.localizedDescription)")
+                    }
+                }
+            }
+
             self.debugLog("[FetchProvisioningProfiles] Failed to update features for App ID \(appID.bundleIdentifier). \(error.localizedDescription)")
             throw error
         }
