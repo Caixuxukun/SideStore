@@ -1,0 +1,153 @@
+--- a/Sources/DeveloperPortal/Authentication.swift
++++ b/Sources/DeveloperPortal/Authentication.swift
+@@ -10,4 +10,8 @@
+ import GSACryptoKit
+ 
++private enum PushedCodeState {
++    @TaskLocal static var handled = false
++}
++
+ public extension DeveloperPortal {
+ 
+@@ -185,22 +189,27 @@
+         }
+ 
+-        verboseLog("[SideSign] Parse complete. dsid: \(dsid), token: \(idmsToken)")
+-        
++        verboseLog("[SideSign] Authentication response parsed")
++
+         // 2FA auth type
+         let statusDictionary = completeResponseDictionary["Status"] as? [String: any Sendable]
+         let authType = (statusDictionary?["au"] as? String)
+            ?? (completeResponseDictionary["au"] as? String)
++           ?? ((statusDictionary?["hsc"] as? Int) == 409 ? "pushedCode" : nil)
+         verboseLog("[SideSign] Authentication status type: \(authType ?? "nil")")
+ 
+         let twoFactorAuthContext = TwoFactorAuthContext(
+-            dsid: dsid, 
+-            idmsToken: idmsToken, 
+-            anisetteData: anisetteData, 
++            dsid: dsid,
++            idmsToken: idmsToken,
++            anisetteData: anisetteData,
+             xcodeVersion: xcodeVersion
+         )
+ 
+         switch authType {
+-            case "trustedDeviceSecondaryAuth", "trustedDevice", "secondaryAuth", "sms", "voice", "phone":
+-                let isTrustedDevice = (authType == "trustedDeviceSecondaryAuth" || authType == "trustedDevice")
++            case "trustedDeviceSecondaryAuth", "trustedDevice", "secondaryAuth", "sms", "voice", "phone", "pushedCode":
++                let pushedCode = authType == "pushedCode"
++                guard !pushedCode || !PushedCodeState.handled else {
++                    throw DeveloperPortalError.requiresTwoFactorAuthentication
++                }
++                let isTrustedDevice = pushedCode || authType == "trustedDeviceSecondaryAuth" || authType == "trustedDevice"
+                 try await handle2FARequest(
+                     isTrustedDevice: isTrustedDevice,
+@@ -208,16 +217,18 @@
+                     statusDictionary: statusDictionary,
+                     context: twoFactorAuthContext,
+-                    verificationHandler: verificationHandler
+-                )
+-                // recur coz we just solved 2FA above and this invocation shouldn't come to this case
+-                return try await authenticate(
+-                    appleID: unsanitizedAppleID, 
+-                    password: password, 
+-                    anisetteData: anisetteData, 
+-                    xcodeVersion: xcodeVersion, 
+-                    machinePassword: machinePassword, 
+-                    accountRepairHandler: accountRepairHandler, 
+-                    verificationHandler: verificationHandler
++                    verificationHandler: verificationHandler,
++                    codeAlreadySent: pushedCode
+                 )
++                return try await PushedCodeState.$handled.withValue(PushedCodeState.handled || pushedCode) {
++                    try await authenticate(
++                        appleID: unsanitizedAppleID,
++                        password: password,
++                        anisetteData: anisetteData,
++                        xcodeVersion: xcodeVersion,
++                        machinePassword: machinePassword,
++                        accountRepairHandler: accountRepairHandler,
++                        verificationHandler: verificationHandler
++                    )
++                }
+ 
+             case "repair":
+@@ -330,4 +341,14 @@
+         let httpResponse = response as? HTTPURLResponse
+         let statusCode = httpResponse?.statusCode ?? 0
++        if (500...599).contains(statusCode) {
++            let stage: String
++            switch requestParameters["o"] as? String {
++            case "init": stage = "init"
++            case "complete": stage = "complete"
++            case "apptokens": stage = "apptokens"
++            default: stage = "unknown"
++            }
++            throw ServerError.underlyingError(code: statusCode, message: "Apple GrandSlam [\(stage)] HTTP \(statusCode)")
++        }
+ 
+         guard !data.isEmpty else {
+@@ -573,5 +594,6 @@
+                             statusDictionary: [String: any Sendable]?,
+                             context: TwoFactorAuthContext,
+-                            verificationHandler: VerificationHandler?) async throws 
++                            verificationHandler: VerificationHandler?,
++                            codeAlreadySent: Bool = false) async throws
+     {
+         guard let verificationHandler else {
+@@ -587,9 +609,8 @@
+         let preferredMode: TwoFactorDeliveryMode = isTrustedDevice ? .trustedDevice : .sms
+ 
+-        var currentRequest: TwoFactorRequest = .selectDeliveryMethod(
+-            preferredMode: preferredMode,
+-            phoneNumbers: phoneNumbers
+-        )
+-        var activeChannel: TwoFactorAuthChannel? = nil
++        var currentRequest: TwoFactorRequest = codeAlreadySent
++            ? .trustedDevice(error: nil)
++            : .selectDeliveryMethod(preferredMode: preferredMode, phoneNumbers: phoneNumbers)
++        var activeChannel: TwoFactorAuthChannel? = codeAlreadySent ? .trustedDevice : nil
+ 
+         while true {
+@@ -721,7 +742,7 @@
+                    ?? ((responseDict?["Status"] as? [String: any Sendable])?["em"] as? String)
+ 
+-        if errorCode == GrandSlamAuthErrorCodes.tooManyAttempts 
+-            || errorCode == GrandSlamAuthErrorCodes.tooManyCodesRequested 
+-            || errorCode == GrandSlamAuthErrorCodes.rateLimited 
++        if errorCode == GrandSlamAuthErrorCodes.tooManyAttempts
++            || errorCode == GrandSlamAuthErrorCodes.tooManyCodesRequested
++            || errorCode == GrandSlamAuthErrorCodes.rateLimited
+             || statusCode == HTTPStatusCodes.tooManyRequests
+         {
+@@ -840,7 +861,7 @@
+                     ?? xmluiTitle
+ 
+-        if errorCode == GrandSlamAuthErrorCodes.tooManyAttempts 
+-            || errorCode == GrandSlamAuthErrorCodes.tooManyCodesRequested 
+-            || errorCode == GrandSlamAuthErrorCodes.rateLimited 
++        if errorCode == GrandSlamAuthErrorCodes.tooManyAttempts
++            || errorCode == GrandSlamAuthErrorCodes.tooManyCodesRequested
++            || errorCode == GrandSlamAuthErrorCodes.rateLimited
+             || statusCode == HTTPStatusCodes.tooManyRequests
+         {
+--- a/Sources/DeveloperPortal/DeveloperPortalAPI.swift
++++ b/Sources/DeveloperPortal/DeveloperPortalAPI.swift
+@@ -352,4 +352,7 @@
+         let httpResponse = response as? HTTPURLResponse
+         let statusCode = httpResponse?.statusCode ?? 0
++        if (500...599).contains(statusCode) {
++            throw ServerError.underlyingError(code: statusCode, message: "Apple Developer Portal [\(T.self)] HTTP \(statusCode)")
++        }
+ 
+         guard !data.isEmpty else {
+@@ -438,4 +441,7 @@
+         let httpResponse = response as? HTTPURLResponse
+         let statusCode = httpResponse?.statusCode ?? 0
++        if (500...599).contains(statusCode) {
++            throw ServerError.underlyingError(code: statusCode, message: "Apple Developer Services [\(T.self)] HTTP \(statusCode)")
++        }
+         let isDelete = methodOverride == "DELETE"
+         let isNoContent = statusCode == HTTPStatusCodes.noContent
