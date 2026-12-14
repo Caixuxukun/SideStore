@@ -16,6 +16,15 @@
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 
+// MyApps owns security-scoped reads and fallback for its IPA picker. Mark that
+// instance at initialization, before the delegate is assigned. Other pickers
+// retain the old compatibility behavior, even if they share a delegate class.
+static char SideStoreManagedIPAKey;
+static BOOL SideStoreCreatingManagedIPA(void)
+{
+    return [NSThread.currentThread.threadDictionary[@"SideStore.ManagedIPAPicker"] boolValue];
+}
+
 static char SideStoreOriginalPickedURLsKey;
 static char SideStoreOriginalPickedURLKey;
 
@@ -77,6 +86,11 @@ static void SideStorePickedDocumentURLs(id self, SEL _cmd, id picker, NSArray<NS
         return;
     }
 
+    if (objc_getAssociatedObject(picker, &SideStoreManagedIPAKey)) {
+        ((void (*)(id, SEL, id, NSArray *))original)(self, _cmd, picker, urls);
+        return;
+    }
+
     NSMutableArray<NSURL *> *localized = [NSMutableArray arrayWithCapacity:urls.count];
     for (NSURL *url in urls) {
         [localized addObject:SideStoreLocalCopyOfPickedURL(url)];
@@ -92,7 +106,8 @@ static void SideStorePickedDocumentURL(id self, SEL _cmd, id picker, NSURL *url)
         return;
     }
 
-    ((void (*)(id, SEL, id, NSURL *))original)(self, _cmd, picker, SideStoreLocalCopyOfPickedURL(url));
+    NSURL *picked = objc_getAssociatedObject(picker, &SideStoreManagedIPAKey) ? url : SideStoreLocalCopyOfPickedURL(url);
+    ((void (*)(id, SEL, id, NSURL *))original)(self, _cmd, picker, picked);
 }
 
 static void SideStorePatchDelegateMethod(Class cls, SEL selector, IMP replacement, char *key)
@@ -121,15 +136,18 @@ static void SideStoreSetDelegate(id self, SEL _cmd, id delegate)
 
 static id SideStoreInitForOpeningContentTypes(id self, SEL _cmd, NSArray *types, BOOL asCopy)
 {
-    // Copy mode guarantees the returned URL is readable inside the app's sandbox.
-    return ((id (*)(id, SEL, NSArray *, BOOL))SideStoreOriginalInitForOpening)(self, _cmd, types, YES);
+    BOOL managed = SideStoreCreatingManagedIPA();
+    id picker = ((id (*)(id, SEL, NSArray *, BOOL))SideStoreOriginalInitForOpening)(self, _cmd, types, managed ? asCopy : YES);
+    if (managed && picker) {
+        objc_setAssociatedObject(picker, &SideStoreManagedIPAKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    return picker;
 }
 
 static id SideStoreInitWithDocumentTypes(id self, SEL _cmd, NSArray *types, NSInteger mode)
 {
-    // Legacy picker: UIDocumentPickerModeOpen (0) -> UIDocumentPickerModeImport (1).
-    // Numeric values are used to avoid referring to the deprecated enum.
-    if (mode == 0) {
+    // UIKit may route the modern initializer through this legacy initializer.
+    if (!SideStoreCreatingManagedIPA() && mode == 0) {
         mode = 1;
     }
     return ((id (*)(id, SEL, NSArray *, NSInteger))SideStoreOriginalInitWithDocumentTypes)(self, _cmd, types, mode);

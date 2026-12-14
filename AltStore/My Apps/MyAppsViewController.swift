@@ -979,7 +979,15 @@ private extension MyAppsViewController
         let supportedTypes = UTType.types(tag: "ipa", tagClass: .filenameExtension, conformingTo: nil)
         
         let asCopy = forceCopy || !Self.canOpenIPAInPlace
-        let documentPickerViewController = UIDocumentPickerViewController(forOpeningContentTypes: supportedTypes, asCopy: asCopy)
+        // Limit the compatibility-hook exemption to this synchronous initializer.
+        let documentPickerViewController: UIDocumentPickerViewController = {
+            let dictionary = Thread.current.threadDictionary
+            let key = "SideStore.ManagedIPAPicker"
+            let previous = dictionary[key]
+            dictionary[key] = true
+            defer { dictionary[key] = previous }
+            return UIDocumentPickerViewController(forOpeningContentTypes: supportedTypes, asCopy: asCopy)
+        }()
         inPlacePicker = asCopy ? nil : documentPickerViewController
         documentPickerViewController.delegate = self
         self.present(documentPickerViewController, animated: true, completion: nil)
@@ -2852,12 +2860,30 @@ extension MyAppsViewController: NSFetchedResultsControllerDelegate
 private final class IPAReadAccess: Sendable {
     private let scopedURL: URL?
 
-    init(_ url: URL) {
-        scopedURL = url.startAccessingSecurityScopedResource() ? url : nil
+    private let importedCopy: URL?
+
+    init(_ url: URL, inPlace: Bool) {
+        scopedURL = inPlace && url.startAccessingSecurityScopedResource() ? url : nil
+        importedCopy = inPlace ? nil : Self.temporaryImport(url, root: FileManager.default.temporaryDirectory)
+    }
+
+    // LC can alias its tmp directory. Only remove the selected IPA directly
+    // inside a temporary picker Inbox, never the Inbox itself or an external URL.
+    static func temporaryImport(_ url: URL, root: URL) -> URL? {
+        guard url.isFileURL, url.pathExtension.lowercased() == "ipa",
+              let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
+              values.isRegularFile == true, values.isSymbolicLink != true else { return nil }
+        let inbox = url.deletingLastPathComponent().resolvingSymlinksInPath()
+        guard inbox.lastPathComponent.hasSuffix("-Inbox"),
+              inbox.deletingLastPathComponent().path == root.resolvingSymlinksInPath().path else { return nil }
+        return inbox.appendingPathComponent(url.lastPathComponent)
     }
 
     deinit {
         scopedURL?.stopAccessingSecurityScopedResource()
+        if let importedCopy {
+            try? FileManager.default.removeItem(at: importedCopy)
+        }
     }
 }
 
@@ -2867,11 +2893,12 @@ extension MyAppsViewController: UIDocumentPickerDelegate
     {
         guard let fileURL = urls.first else { return }
         
-        let access = controller === inPlacePicker ? IPAReadAccess(fileURL) : nil
+        let inPlace = controller === inPlacePicker
+        let access = IPAReadAccess(fileURL, inPlace: inPlace)
         inPlacePicker = nil
         Task { [weak self] in
             // A sandbox-local file can be readable even without a security scope.
-            if access != nil {
+            if inPlace {
                 let readable = await Task.detached(priority: .userInitiated) {
                     (try? IPAFileReader.read(fileURL) { url in
                         let handle = try FileHandle(forReadingFrom: url)
