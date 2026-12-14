@@ -104,3 +104,19 @@ team lookup, and no App ID is registered on the portal. A signed-in Apple ID is
 still required when no usable imported profile is found.
 
 
+
+## 匹配描述文件
+
+在设置的「用户自定义选项」中打开「匹配描述文件」。默认关闭，保留原来的 P12 签名方式。
+要为 A 选择指定的固定 ID 描述文件 B，同时打开「自定义描述文件」，安装时选择 B。
+启用后，导入的描述文件决定主包 Bundle ID，固定 ID 使用 B，通配符保留符合范围的当前 ID。
+不兼容的通配符会报错。该选项也影响已分配描述文件的重新签名，不影响 Apple ID 在线申请流程。
+
+同一固定 ID 只能对应一个安装位置，复用它可能覆盖已有应用。更换 ID 请重新签名安装，
+原应用数据不会自动迁移。保留的扩展仍使用原有扩展签名策略。建议给每个扩展提供匹配的描述文件。
+
+## 联合构建
+
+推送到 fix/third-party-signing 后，Build third-party signing IPA 先上传独立 SideStore，
+再编译固定版本的 LiveContainer 并嵌入本次构建的 SideStore。两份 IPA 分开下载。
+升级 LC 时同步检查 scripts/ci/package_livecontainer.py 中的打包步骤。

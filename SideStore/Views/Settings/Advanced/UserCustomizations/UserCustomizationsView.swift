@@ -26,6 +26,7 @@ struct UserCustomizationsView: View {
     @State private var preferSheetForEntitlementsCustomization: Bool = UserDefaults.standard.preferSheetForEntitlementsCustomization
     @State private var customizeAppId: Bool = UserDefaults.standard.customizeAppId
     @State private var customizeAppIcon: Bool = UserDefaults.standard.customizeAppIcon
+    @AppStorage("matchImportedProfileID") private var matchImportedProfileID = false
     @State private var customizeProvisioningProfile: Bool = UserDefaults.standard.customizeProvisioningProfile
     @State private var customizeAppExtensions: AppExtensionCustomization = UserDefaults.standard.customizeAppExtensions
     @State private var appImportSourceMode: AppImportSourceMode = UserDefaults.standard.appImportSourceMode
@@ -943,6 +944,14 @@ struct UserCustomizationsView: View {
                 
                 divider
                 
+                toggleRow(
+                    title: "匹配描述文件",
+                    subtitle: "P12 签名时使用描述文件的固定 Bundle ID。通配符保留兼容的 ID。同一固定 ID 再次安装可能覆盖已有应用。",
+                    isOn: $matchImportedProfileID
+                )
+
+                divider
+
                 toggleRow(
                     title: "Prefer Resigned IPA",
                     subtitle: "Prefer IPA (speed) vs App (storage) efficiency",

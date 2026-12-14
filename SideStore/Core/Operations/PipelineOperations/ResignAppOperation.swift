@@ -166,7 +166,7 @@ final class ResignAppOperation: BasePipelineOperation<InstallAppOperationContext
         }
         
         for appExtension in appBundle.appExtensions {
-            let updatedAppExBundleId = appExtension.bundleIdentifier.replacingOccurrences(of: targetAppBundle.bundleIdentifier, with: bundleIdentifier)
+            let updatedAppExBundleId = bundleIdentifier + appExtension.bundleIdentifier.dropFirst(targetAppBundle.bundleIdentifier.count)
             try self.prepare(appExtension, bundleID: updatedAppExBundleId, profiles: profiles, appexBundleIds: appexBundleIds)
         }
 
@@ -276,8 +276,9 @@ final class ResignAppOperation: BasePipelineOperation<InstallAppOperationContext
         // Fix-up BGTaskScheduler identifiers so they stay under the new bundle ID.
         // Otherwise bg register() and submit() both succeed and the handler is never
         // called, with no error surfaced to the app.
-        if identifier != newBundleID, let taskIDs = infoDictionary["BGTaskSchedulerPermittedIdentifiers"] as? [String] {
-            let taskIDs = self.rewrittenTaskSchedulerIdentifiers(taskIDs, from: identifier, to: newBundleID)
+        let sourceID = parser.bundleIdentifier ?? identifier
+        if sourceID != newBundleID, let taskIDs = infoDictionary["BGTaskSchedulerPermittedIdentifiers"] as? [String] {
+            let taskIDs = self.rewrittenTaskSchedulerIdentifiers(taskIDs, from: sourceID, to: newBundleID)
             infoDictionary["BGTaskSchedulerPermittedIdentifiers"] = taskIDs
         }
 
@@ -288,7 +289,7 @@ final class ResignAppOperation: BasePipelineOperation<InstallAppOperationContext
             infoDictionary[key] = value
         }
 
-        if let customPlist = context.customInfoPlistByBundleID[identifier] {
+        if let customPlist = context.customInfoPlistByBundleID[identifier] ?? context.customInfoPlistByBundleID[sourceID] {
             for (key, value) in customPlist {
                 if key == (kCFBundleIdentifierKey as String) || key == "CFBundleIdentifier" {
                     continue

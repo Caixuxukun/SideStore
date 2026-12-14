@@ -52,7 +52,15 @@ final class UpdateAppCertificateOperation: BasePipelineOperation<InstallAppOpera
         }
         if let profile = self.context.overrideProvisioningProfile,
            let certificate = self.context.targetSigningCertificate {
-            try ProfileManager.shared.validate(profile, certificate: certificate, bundleID: self.context.targetBundleIdentifier, allowBundleIDMismatch: true)
+            if context.matchImportedProfileID {
+                let target = try SigningProfileRules.matchedID(profileID: profile.bundleIdentifier,
+                                                              requestedID: context.targetBundleIdentifier)
+                if target != context.targetBundleIdentifier {
+                    context.customBundleIdentifier = target
+                }
+            }
+            try ProfileManager.shared.validate(profile, certificate: certificate, bundleID: context.targetBundleIdentifier,
+                                               allowBundleIDMismatch: !context.matchImportedProfileID)
             self.context.appendTeamID = false
         }
         self.setProgress(100)

@@ -280,6 +280,7 @@ class InstallAppOperationContext: PipelineOperationContext
     var groupOperationsCount: Int = 1
 
     var overrideSigningCertificate: ALTCertificate?
+    let matchImportedProfileID = UserDefaults.standard.matchImportedProfileID
     var overrideProvisioningProfile: ALTProvisioningProfile?
     let activeSigningCertificate: ALTCertificate?
 

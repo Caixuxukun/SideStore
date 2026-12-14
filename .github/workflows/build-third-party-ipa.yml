@@ -45,3 +45,45 @@ jobs:
           name: ipa-build-log
           path: build/logs/build.log
           if-no-files-found: ignore
+
+  build-livecontainer:
+    needs: build-ipa
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: LiveContainer/LiveContainer
+          ref: 5c4900e1f20d802c043646f55c93c66dcd131db0
+          submodules: recursive
+          path: lc
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: SideStore-third-party-signing
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - name: Archive LiveContainer and embed this run's SideStore
+        shell: bash
+        run: |
+          shasum -a 256 -c SideStore.ipa.sha256
+          brew install ldid wget
+          cd lc
+          export scheme=LiveContainer archive_path=archive
+          xcodebuild archive -archivePath "$archive_path" -scheme "$scheme" \
+            -project LiveContainer.xcodeproj -sdk iphoneos -arch arm64 -configuration Release
+          python3 ../scripts/ci/package_livecontainer.py > package-local.sh
+          bash -e package-local.sh
+          unzip -tq LiveContainer+SideStore.ipa
+          unzip -p LiveContainer+SideStore.ipa Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/SideStore > embedded
+          test -s embedded
+          shasum -a 256 LiveContainer+SideStore.ipa > LiveContainer+SideStore.ipa.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LiveContainer+SideStore
+          path: |
+            lc/LiveContainer+SideStore.ipa
+            lc/LiveContainer+SideStore.ipa.sha256
+          if-no-files-found: error

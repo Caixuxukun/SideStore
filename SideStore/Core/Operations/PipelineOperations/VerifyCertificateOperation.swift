@@ -32,6 +32,10 @@ final class VerifyCertificateOperation: BasePipelineOperation<InstallAppOperatio
         if let profile = context.overrideProvisioningProfile,
            let certificate = context.targetSigningCertificate {
             try ProfileManager.shared.validate(profile, certificate: certificate, bundleID: context.targetBundleIdentifier, allowBundleIDMismatch: true)
+            if !willResign, context.matchImportedProfileID, let installedApp = context.installedApp,
+               installedApp.resignedBundleIdentifier != context.targetBundleIdentifier {
+                throw OperationError.invalidParameters("Bundle ID 已变化，请重新签名安装，不能仅刷新描述文件。")
+            }
             if !willResign, let installedApp = context.installedApp,
                let installedCertificate = CertificateManager.shared.getSigningCertificate(for: installedApp),
                installedCertificate.data != certificate.data {

@@ -23,6 +23,17 @@ enum SigningProfileRules {
         return requestedID
     }
 
+    /// A wildcard is a constraint, not a source of a unique replacement ID.
+    static func matchedID(profileID: String, requestedID: String) throws -> String {
+        let candidate = profileID.contains("*") ? requestedID : profileID
+        guard !candidate.isEmpty, candidate.utf8.allSatisfy({
+            (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || $0 == 45 || $0 == 46
+        }), !candidate.hasPrefix("."), !candidate.hasSuffix("."), !candidate.contains("..") else {
+            throw InvalidProfile(reason: "Invalid Bundle ID '\(candidate)'.")
+        }
+        return try bundleIdentifier(profileID: profileID, requestedID: candidate)
+    }
+
     static func validateDevice(profileData: Data, deviceID: String?) throws {
         guard let start = profileData.range(of: Data("<?xml".utf8)),
               let end = profileData.range(of: Data("</plist>".utf8), in: start.lowerBound..<profileData.endIndex),
@@ -103,8 +114,10 @@ enum SigningProfileRules {
     static func profileEntitlements(_ profile: [String: any Sendable], bundleID: String) -> [String: any Sendable] {
         var result = profile
 
-        if let appID = result["application-identifier"] as? String, appID.hasSuffix(".*") {
-            result["application-identifier"] = String(appID.dropLast()) + bundleID
+        if let appID = result["application-identifier"] as? String, appID.hasSuffix(".*"),
+           let dot = appID.firstIndex(of: ".") {
+            let concrete = String(appID[...dot]) + bundleID
+            result["application-identifier"] = matches(appID, concrete) ? concrete : String(appID.dropLast()) + bundleID
         }
 
         if let groups = result["keychain-access-groups"] as? [String] {

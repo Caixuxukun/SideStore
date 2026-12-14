@@ -23,6 +23,18 @@ struct SigningProfileRulesTests {
         assert(concrete == "com.example.app")
         rejects { _ = try SigningProfileRules.bundleIdentifier(profileID: "com.other.*", requestedID: "com.example.app") }
 
+        let fixed = try SigningProfileRules.matchedID(profileID: "com.example.b", requestedID: "com.example.a")
+        assert(fixed == "com.example.b")
+        for pattern in ["*", "com.example.*", fixed] {
+            let target = try SigningProfileRules.matchedID(profileID: pattern, requestedID: fixed)
+            assert(target == fixed)
+            let signed = SigningProfileRules.profileEntitlements(["application-identifier": "PREFIX." + pattern], bundleID: target)
+            assert(signed["application-identifier"] as? String == "PREFIX.com.example.b")
+        }
+        for invalid in ["", "com.other.*", "com.*.bad", "com..a", "../a"] {
+            rejects { _ = try SigningProfileRules.matchedID(profileID: invalid, requestedID: fixed) }
+        }
+
         let profile: [String: any Sendable] = [
             "application-identifier": "LEGACY.*",
             "com.apple.developer.team-identifier": "NEWTEAM",

@@ -216,6 +216,10 @@ public extension UserDefaults
         get { self.bool(forKey: #function) }
         set { self.set(newValue, forKey: #function) }
     }
+    @objc var matchImportedProfileID: Bool {
+        get { self.bool(forKey: #function) }
+        set { self.set(newValue, forKey: #function) }
+    }
     @objc var customizeProvisioningProfile: Bool {
         get { self.bool(forKey: #function) }
         set { self.set(newValue, forKey: #function) }
@@ -566,6 +570,7 @@ public extension UserDefaults
             #keyPath(UserDefaults.preferSheetForEntitlementsCustomization): true,
             #keyPath(UserDefaults.customizeAppId): false,
             #keyPath(UserDefaults.customizeAppIcon): false,
+            #keyPath(UserDefaults.matchImportedProfileID): false,
             #keyPath(UserDefaults.customizeProvisioningProfile): false,
             #keyPath(UserDefaults._customizeAppExtensions): AppExtensionCustomization.promptUser.rawValue,
             #keyPath(UserDefaults._appImportSourceMode): AppImportSourceMode.prompt.rawValue,
