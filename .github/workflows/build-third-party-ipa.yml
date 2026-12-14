@@ -27,7 +27,7 @@ jobs:
         with:
           xcode-version: latest-stable
       - name: Install packaging tools
-        run: brew install ldid xcbeautify
+        run: bash scripts/ci/install-packaging-tools.sh xcbeautify
       - name: Build and package IPA
         shell: bash
         run: |
@@ -80,7 +80,7 @@ jobs:
         shell: bash
         run: |
           shasum -a 256 -c SideStore.ipa.sha256
-          brew install ldid wget
+          bash scripts/ci/install-packaging-tools.sh wget
           cd lc
           export scheme=LiveContainer archive_path=archive
           xcodebuild archive -archivePath "$archive_path" -scheme "$scheme" \
