@@ -3,6 +3,8 @@ from pathlib import Path
 
 script = Path(".github/build_github.sh").read_text()
 changes = {
+    "wget https://github.com/LiveContainer/dylibify/releases/download/1.0/dylibify":
+        'cp "$GITHUB_WORKSPACE/dylibify-src/dylibify" dylibify',
     "wget https://github.com/LiveContainer/SideStore/releases/download/nightly/SideStore.ipa":
         'cp "$GITHUB_WORKSPACE/SideStore.ipa" SideStore.ipa',
     "brew install ldid": "command -v ldid",

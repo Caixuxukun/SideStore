@@ -4,8 +4,16 @@ on:
     branches: [fix/third-party-signing]
     paths-ignore: ['docs/**', '**.md']
   workflow_dispatch:
+    inputs:
+      use_intel:
+        description: "使用 Intel 构建两个 IPA（ARM 排队时勾选）"
+        type: boolean
+        default: false
   workflow_call:
     inputs:
+      use_intel:
+        type: boolean
+        default: false
       source_ref:
         required: true
         type: string
@@ -15,7 +23,7 @@ jobs:
   build-ipa:
     outputs:
       source_sha: ${{ steps.source.outputs.commit }}
-    runs-on: macos-latest
+    runs-on: ${{ (inputs.use_intel || (github.event_name == 'push' && contains(github.event.head_commit.message, '[intel]'))) && 'macos-15-intel' || 'macos-latest' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -57,7 +65,7 @@ jobs:
 
   build-livecontainer:
     needs: build-ipa
-    runs-on: macos-latest
+    runs-on: ${{ (inputs.use_intel || (github.event_name == 'push' && contains(github.event.head_commit.message, '[intel]'))) && 'macos-15-intel' || 'macos-latest' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -70,6 +78,12 @@ jobs:
           submodules: recursive
           path: lc
           persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: LiveContainer/dylibify
+          ref: 5daf713df9fb07724510490c88aa8e00061be14a
+          path: dylibify-src
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           name: SideStore-third-party-signing
@@ -80,7 +94,8 @@ jobs:
         shell: bash
         run: |
           shasum -a 256 -c SideStore.ipa.sha256
-          bash scripts/ci/install-packaging-tools.sh wget
+          bash scripts/ci/install-packaging-tools.sh
+          (cd dylibify-src && bash -e make.sh)
           cd lc
           export scheme=LiveContainer archive_path=archive
           xcodebuild archive -archivePath "$archive_path" -scheme "$scheme" \
