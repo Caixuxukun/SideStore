@@ -9,6 +9,7 @@
 @preconcurrency import UIKit
 @preconcurrency import Intents
 import SideSign
+import CodeSignKit
 import SwiftUI
 import MobileCoreServices
 import Combine
@@ -35,6 +36,9 @@ extension MyAppsViewController
 @objc(MyAppsViewController)
 class MyAppsViewController: UICollectionViewController
 {
+    #if !os(tvOS)
+    private weak var inPlacePicker: UIDocumentPickerViewController?
+    #endif
     private let coordinator = NSFileCoordinator()
     private let operationQueue = OperationQueue()
     
@@ -958,11 +962,25 @@ private extension MyAppsViewController
     }
     
     #if !os(tvOS)
-    private func presentDocumentPicker()
+    private static let canOpenIPAInPlace: Bool = {
+        // LiveContainer's SideStoreSupport maps activeBundle to the signed host.
+        let host = Bundle.Info.activeBundle
+        guard let executable = host.executableURL,
+              let xml = try? MachOParser.entitlements(at: executable),
+              let plist = try? PropertyListSerialization.propertyList(from: Data(xml.utf8), options: [], format: nil) as? [String: Any] else {
+            return false
+        }
+        return SigningProfileRules.canOpenIPAInPlace(bundleID: host.bundleIdentifier,
+                                                     applicationID: plist["application-identifier"] as? String)
+    }()
+
+    private func presentDocumentPicker(forceCopy: Bool = false)
     {
         let supportedTypes = UTType.types(tag: "ipa", tagClass: .filenameExtension, conformingTo: nil)
         
-        let documentPickerViewController = UIDocumentPickerViewController(forOpeningContentTypes: supportedTypes, asCopy: true)
+        let asCopy = forceCopy || !Self.canOpenIPAInPlace
+        let documentPickerViewController = UIDocumentPickerViewController(forOpeningContentTypes: supportedTypes, asCopy: asCopy)
+        inPlacePicker = asCopy ? nil : documentPickerViewController
         documentPickerViewController.delegate = self
         self.present(documentPickerViewController, animated: true, completion: nil)
     }
@@ -2829,15 +2847,52 @@ extension MyAppsViewController: NSFetchedResultsControllerDelegate
 }
 
 #if !os(tvOS)
+/// The picker grants access before the confirmation dialog. Hold it through the asynchronous
+/// install, including metadata lookup, and release it on cancellation or failure as well.
+private final class IPAReadAccess: Sendable {
+    private let scopedURL: URL?
+
+    init(_ url: URL) {
+        scopedURL = url.startAccessingSecurityScopedResource() ? url : nil
+    }
+
+    deinit {
+        scopedURL?.stopAccessingSecurityScopedResource()
+    }
+}
+
 extension MyAppsViewController: UIDocumentPickerDelegate
 {
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL])
     {
         guard let fileURL = urls.first else { return }
         
-        InstallAppDialog.present(ipaURL: fileURL, from: self) { [weak self] in
-            self?.sideloadApp(at: fileURL) { (result) in
-                debugLog("Sideloaded app at \(fileURL) with result: \(result)")
+        let access = controller === inPlacePicker ? IPAReadAccess(fileURL) : nil
+        inPlacePicker = nil
+        Task { [weak self] in
+            // A sandbox-local file can be readable even without a security scope.
+            if access != nil {
+                let readable = await Task.detached(priority: .userInitiated) {
+                    (try? IPAFileReader.read(fileURL) { url in
+                        let handle = try FileHandle(forReadingFrom: url)
+                        defer { try? handle.close() }
+                        _ = try handle.read(upToCount: 1)
+                        return true
+                    }) ?? false
+                }.value
+                guard readable else {
+                    // An inaccessible URL cannot be copied by us. Let Files import it once.
+                    self?.presentDocumentPicker(forceCopy: true)
+                    return
+                }
+            }
+            guard let self else { return }
+            InstallAppDialog.present(ipaURL: fileURL, from: self) { [weak self, access] in
+                self?.sideloadApp(at: fileURL) { [access] result in
+                    withExtendedLifetime(access) {
+                        debugLog("Sideloaded app at \(fileURL) with result: \(result)")
+                    }
+                }
             }
         }
     }

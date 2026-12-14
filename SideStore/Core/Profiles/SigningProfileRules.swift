@@ -8,6 +8,16 @@ enum SigningProfileRules {
         var errorDescription: String? { reason }
     }
 
+    /// Use the signed entitlement, never the profile's wildcard or the embedded guest's ID.
+    static func canOpenIPAInPlace(bundleID: String?, applicationID: String?) -> Bool {
+        guard let bundleID, !bundleID.isEmpty, !bundleID.contains("*"),
+              let applicationID, !applicationID.contains("*"),
+              let dot = applicationID.firstIndex(of: "."), dot != applicationID.startIndex else {
+            return false
+        }
+        return applicationID[applicationID.index(after: dot)...] == bundleID
+    }
+
     static func matches(_ pattern: String, _ identifier: String) -> Bool {
         guard !identifier.isEmpty, !identifier.contains("*") else { return false }
         if !pattern.contains("*") { return pattern == identifier }

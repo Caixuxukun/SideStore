@@ -10,6 +10,16 @@ struct SigningProfileRulesTests {
     }
 
     static func main() throws {
+        let host = "com.kdt.livecontainer.ABC123"
+        assert(SigningProfileRules.canOpenIPAInPlace(bundleID: host, applicationID: "PREFIX." + host))
+        assert(SigningProfileRules.canOpenIPAInPlace(bundleID: "com.SideStore.SideStore", applicationID: "TEAM.com.SideStore.SideStore"))
+        for invalid: String? in [nil, "", host, "." + host, "PREFIX.*", "PREFIX.com.kdt.*",
+                                "PREFIX.com.SideStore.SideStore", "PREFIX.other." + host, "PREFIX." + host + ".widget"] {
+            assert(!SigningProfileRules.canOpenIPAInPlace(bundleID: host, applicationID: invalid))
+        }
+        assert(!SigningProfileRules.canOpenIPAInPlace(bundleID: nil, applicationID: "PREFIX." + host))
+        assert(!SigningProfileRules.canOpenIPAInPlace(bundleID: "", applicationID: "PREFIX."))
+
         assert(SigningProfileRules.matches("*", "com.example.app"))
         assert(SigningProfileRules.matches("com.example.*", "com.example.app"))
         assert(!SigningProfileRules.matches("com.example.*", "com.other.app"))

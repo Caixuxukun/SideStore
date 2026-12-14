@@ -10,6 +10,20 @@ import Foundation
 import UniformTypeIdentifiers
 import SideSign
 
+/// Coordinate only the actual read. Never hold the provider lock across UI or installation.
+enum IPAFileReader {
+    static func read<T>(_ url: URL, using body: (URL) throws -> T) throws -> T {
+        var error: NSError?
+        var result: Result<T, Error>?
+        NSFileCoordinator().coordinate(readingItemAt: url, options: .withoutChanges, error: &error) { coordinatedURL in
+            result = Result { try body(coordinatedURL) }
+        }
+        if let error { throw error }
+        guard let result else { throw CocoaError(.fileReadUnknown) }
+        return try result.get()
+    }
+}
+
 final class DownloadAppOperation: BasePipelineOperation<InstallAppOperationContext, ALTApplication>, @unchecked Sendable {
     private(set) var app: AppProtocol
 
@@ -195,6 +209,12 @@ final class DownloadAppOperation: BasePipelineOperation<InstallAppOperationConte
             
             appBundleURL = self.temporaryDirectory.appendingPathComponent(fileURL.lastPathComponent)
             try FileManager.default.copyItem(at: fileURL, to: appBundleURL)
+        } else if sourceURL.isFileURL && self.context.appVersion == nil {
+            // Local imports have no store checksum/size check. Only the extracted app belongs
+            // to the pipeline. Never pass the user's original to export or cleanup as a signed IPA.
+            appBundleURL = try IPAFileReader.read(fileURL) { url in
+                try FileManager.default.unzipAppBundle(at: url, toDirectory: self.temporaryDirectory)
+            }
         } else {
             // File, so assuming this is a .ipa file.
             appBundleURL = try FileManager.default.unzipAppBundle(at: fileURL, toDirectory: self.temporaryDirectory)

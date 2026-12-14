@@ -484,7 +484,9 @@ final class AppManager: ObservableObject, @unchecked Sendable
         case .url(let url):
             if url.isFileURL,
                let packageType = PackageType(url: url),
-               let (bundleID, appName) = try? Self.readAppMetadata(from: url, packageType: packageType) {
+               let (bundleID, appName) = try? IPAFileReader.read(url, using: { coordinatedURL in
+                   try Self.readAppMetadata(from: coordinatedURL, packageType: packageType)
+               }) {
                 return AnyApp(name: appName, bundleIdentifier: bundleID, url: url, storeApp: nil)
             }
             let name = url.deletingPathExtension().lastPathComponent
