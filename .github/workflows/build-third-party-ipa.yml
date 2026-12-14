@@ -1,0 +1,10 @@
+name: Build third-party signing IPA
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    uses: Caixuxukun/SideStore/.github/workflows/build-third-party-ipa.yml@fix/third-party-signing
+    with:
+      source_ref: fix/third-party-signing
