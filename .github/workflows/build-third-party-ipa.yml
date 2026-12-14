@@ -1,10 +1,16 @@
 name: Build third-party signing IPA
 on:
   workflow_dispatch:
+    inputs:
+      use_intel:
+        description: "使用 Intel 构建两个 IPA（ARM 排队时勾选）"
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
   build:
     uses: Caixuxukun/SideStore/.github/workflows/build-third-party-ipa.yml@fix/third-party-signing
     with:
+      use_intel: ${{ inputs.use_intel }}
       source_ref: fix/third-party-signing
