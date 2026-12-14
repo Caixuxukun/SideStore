@@ -4,15 +4,24 @@ on:
     branches: [fix/third-party-signing]
     paths-ignore: ['docs/**', '**.md']
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      source_ref:
+        required: true
+        type: string
 permissions:
   contents: read
 jobs:
   build-ipa:
+    outputs:
+      source_sha: ${{ steps.source.outputs.commit }}
     runs-on: macos-15-intel
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+        id: source
         with:
+          ref: ${{ inputs.source_ref || github.sha }}
           submodules: recursive
       - uses: maxim-lobanov/setup-xcode@v1
         with:
@@ -52,6 +61,8 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.build-ipa.outputs.source_sha }}
       - uses: actions/checkout@v4
         with:
           repository: LiveContainer/LiveContainer
