@@ -31,8 +31,6 @@ jobs:
         with:
           ref: ${{ inputs.source_ref || github.sha }}
           submodules: recursive
-      - name: Apply SideSign 752d1ef two-factor fix and identify Apple service errors
-        run: git -C Dependencies/SideSign apply "$GITHUB_WORKSPACE/scripts/ci/sidesign-auth.patch"
       - uses: maxim-lobanov/setup-xcode@v1
         with:
           xcode-version: latest-stable
