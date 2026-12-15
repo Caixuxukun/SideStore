@@ -579,7 +579,7 @@ final class PipelineHandler: PipelineExecutionHandler,
             let title = NSLocalizedString("Select Provisioning Profile", comment: "")
             let matching = UserDefaults.standard.matchImportedProfileID
             let message = matching
-                ? "为 \(appName)（\(bundleID)）选择描述文件。固定 ID 会替换原 ID，可能覆盖相同 ID 的应用。"
+                ? "Choose a profile for \(appName) (\(bundleID)). A fixed Bundle ID replaces the original ID and may overwrite an installed app."
                 : String(format: NSLocalizedString("Choose a provisioning profile for '%@' (%@), or use the default automatic profile. Profiles marked “App ID mismatch” keep the app's Bundle ID and embed the profile's App ID.", comment: ""), appName, bundleID)
 
             let alert = UIAlertController(title: title, message: message, preferredStyle: .actionSheet)

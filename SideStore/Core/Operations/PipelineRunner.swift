@@ -333,6 +333,7 @@ final class PipelineRunner: Sendable
         
         switch operation {
             case .install(_, let customID), .reinstall(_, let customID):
+                context.useActiveCertificateForInstall = !UserDefaults.standard.customizeProvisioningProfile
                 context.customBundleIdentifier = customID
             case .update(_, let customID):
                 context.customBundleIdentifier = customID
@@ -349,6 +350,17 @@ final class PipelineRunner: Sendable
             context.useMainProfile = app.useMainProfile
             context.customBundleIdentifier = app.customBundleIdentifier
             context.targetAppBundle = ALTApplication(fileURL: app.fileURL)
+            if case .refresh = operation {
+                // A profile-only refresh cannot change the installed signature or Bundle ID.
+                let manager = CertificateManager.shared
+                guard let original = manager.getSigningCertificate(for: app)
+                        ?? app.certificateSerialNumber.flatMap({ manager.getLocalX509Certificate(serialNumber: $0) }) else {
+                    throw OperationError.invalidParameters("Could not find the signing certificate for '\(app.name)'. Resign the app to continue.")
+                }
+                context.refreshCertificate = original
+                context.customBundleIdentifier = app.resignedBundleIdentifier
+                context.appendTeamID = false
+            }
         }
         
         context.beginInstallationHandler = { (installedApp) in

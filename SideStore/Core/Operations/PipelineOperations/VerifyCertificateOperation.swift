@@ -30,11 +30,11 @@ final class VerifyCertificateOperation: BasePipelineOperation<InstallAppOperatio
         self.setProgress(10)
 
         if let profile = context.overrideProvisioningProfile,
-           let certificate = context.targetSigningCertificate {
+           let certificate = context.profileCertificate {
             try ProfileManager.shared.validate(profile, certificate: certificate, bundleID: context.targetBundleIdentifier, allowBundleIDMismatch: true)
             if !willResign, context.matchImportedProfileID, let installedApp = context.installedApp,
                installedApp.resignedBundleIdentifier != context.targetBundleIdentifier {
-                throw OperationError.invalidParameters("Bundle ID 已变化，请重新签名安装，不能仅刷新描述文件。")
+                throw OperationError.invalidParameters("The Bundle ID has changed. Resign the app to apply the new ID.")
             }
             if !willResign, let installedApp = context.installedApp,
                let installedCertificate = CertificateManager.shared.getSigningCertificate(for: installedApp),
@@ -43,7 +43,7 @@ final class VerifyCertificateOperation: BasePipelineOperation<InstallAppOperatio
             }
             // A third-party certificate is not in the signed-in account's portal.
             // Keep revocation checks without requiring that unrelated portal.
-            let result = await ocspCheck(certificate.x509)
+            let result = await ocspCheck(certificate)
             context.targetCertStatus = result
             switch result {
             case .revoked: throw OperationError.certificateRevoked(appName: context.targetBundleIdentifier)
@@ -63,7 +63,7 @@ final class VerifyCertificateOperation: BasePipelineOperation<InstallAppOperatio
         // fail here with actionable guidance instead of registering App IDs and downloading a
         // profile that can never authorize this certificate.
         if self.context.overrideProvisioningProfile == nil,
-           let certificate = self.context.targetSigningCertificate?.x509,
+           let certificate = self.context.profileCertificate,
            let certificateData = certificate.data {
             let details = parseCertificate(derData: certificateData)
             let belongsToAuthenticatedTeam = details.subject.contains(team.identifier) || details.issuer.contains(team.identifier)
@@ -78,7 +78,7 @@ final class VerifyCertificateOperation: BasePipelineOperation<InstallAppOperatio
                         if !SigningProfileRules.matches(profile.bundleIdentifier, bundleID) {
                             problems.append("its App ID '\(profile.bundleIdentifier)' does not authorize '\(bundleID)'")
                         }
-                        if let activeCertificate = self.context.targetSigningCertificate,
+                        if let activeCertificate = self.context.profileCertificate,
                            !ProfileManager.shared.contains(activeCertificate, in: profile) {
                             problems.append("it does not contain the active certificate '\(activeCertificate.serialNumber)'")
                         }
@@ -107,7 +107,7 @@ final class VerifyCertificateOperation: BasePipelineOperation<InstallAppOperatio
             self.setProgress(30)
             
             let portalCertificateSerials = Set(portalCertificates.compactMap { $0.serialNumber })
-            let signingCertificateSerial = self.context.targetSigningCertificate?.serialNumber
+            let signingCertificateSerial = self.context.profileCertificate?.serialNumber
             
             debugLog("""
             [VerifyCertificateOperation] Parameter Accountability for '\(appName)' (\(bundleID)):
@@ -125,7 +125,7 @@ final class VerifyCertificateOperation: BasePipelineOperation<InstallAppOperatio
                 guard let installedApp = self.context.installedApp else {
                     throw OperationError.invalidParameters("VerifyCertificateOperation: installedApp is missing in context.")
                 }
-                guard let lastSigningCert = CertificateManager.shared.getSigningCertificate(for: installedApp) else {
+                guard let lastSigningCert = context.refreshCertificate ?? CertificateManager.shared.getSigningCertificate(for: installedApp) else {
                     throw OperationError.invalidParameters("Could not locate signing certificate for '\(appName)'.")
                 }
                 
@@ -234,7 +234,7 @@ final class VerifyCertificateOperation: BasePipelineOperation<InstallAppOperatio
         var activeTeamID: String? = nil
         var isCustomCertActive = false
         
-        if let activeCert = CertificateManager.shared.activeCertificate?.certificate,
+        if let activeCert = self.context.profileCertificate,
            let data = activeCert.data {
                 let details = parseCertificate(derData: data)
                 let belongsToAuthenticatedTeam = details.subject.contains(team.identifier) || details.issuer.contains(team.identifier)

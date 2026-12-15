@@ -153,6 +153,8 @@ final class InstallAppOperation: BasePipelineOperation<InstallAppOperationContex
             let isSelfReinstall = !isDifferentSideStore &&
                                    installedApp.storeApp?.bundleIdentifier.range(of: Bundle.Info.appbundleIdentifier) != nil
             if isSelfReinstall {
+                // A successful self-install terminates this process before phase 3.
+                self.recordProfile(for: installedApp)
                 if let _ = provisioningProfiles[self.context.targetBundleIdentifier],
                    let appGroup = Bundle.main.altstoreAppGroup,
                    let containerURL = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup) 
@@ -204,12 +206,19 @@ final class InstallAppOperation: BasePipelineOperation<InstallAppOperationContex
         // Phase 3: Post-install CoreData write — update refreshedDate
         if !isDifferentSideStore && !isSelfReinstall && !isSideBackup {
             await backgroundContext.perform {
+                self.recordProfile(for: installedApp)
                 installedApp.refreshedDate = Date()
             }
         }
         
         self.setProgress(100)
         return installedApp
+    }
+
+    private func recordProfile(for installedApp: InstalledApp) {
+        if context.overrideProvisioningProfile != nil || context.useActiveCertificateForInstall {
+            ProfileManager.shared.setAssignedProfile(context.overrideProvisioningProfile, for: installedApp.bundleIdentifier)
+        }
     }
 
     private func installViaLocalItms(resignedAppBundle: ALTApplication, storeBuildVersion: String?) async throws {
@@ -264,7 +273,7 @@ final class InstallAppOperation: BasePipelineOperation<InstallAppOperationContex
             #keyPath(InstalledApp.customBundleIdentifier), target,
             #keyPath(InstalledApp.resignedBundleIdentifier), resignedAppBundle.bundleIdentifier
         )
-        let customCertSerial = self.context.overrideSigningCertificate?.serialNumber
+        let customCertSerial = self.context.overrideProvisioningProfile == nil ? self.context.overrideSigningCertificate?.serialNumber : certificate.serialNumber
         let installedApp = try InstalledApp.first(
                                 satisfying: predicate,
                                 in: backgroundContext
@@ -332,10 +341,6 @@ final class InstallAppOperation: BasePipelineOperation<InstallAppOperationContex
                     break
             }
 
-            if let overrideProfile = self.context.overrideProvisioningProfile {
-                ProfileManager.shared.assignProfile(uuid: overrideProfile.uuid, for: installedApp.bundleIdentifier)
-                self.debugLog("[InstallAppOperation] Assigned profile '\(overrideProfile.name)' to installed app '\(installedApp.bundleIdentifier)'")
-            }
         }
 
         return installedApp

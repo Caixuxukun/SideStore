@@ -37,10 +37,15 @@ final class UserCustomizationOperation: BasePipelineOperation<InstallAppOperatio
 
         // Resolve an imported profile before customization so third-party installs neither
         // append the Apple ID team identifier to the Bundle ID nor require a signed-in account.
-        if context.overrideProvisioningProfile == nil,
+        let usingImportedP12 = context.useActiveCertificateForInstall && context.activeSigningCertificate.map {
+            CertificateManager.shared.isImportedCertificate($0.serialNumber)
+        } == true
+        if usingImportedP12 {
+            context.appendTeamID = false
+        } else if !context.useActiveCertificateForInstall, context.overrideProvisioningProfile == nil,
            let certificate = context.targetSigningCertificate {
             let assignedProfile = ProfileManager.shared.getAssignedProfile(for: context.targetBundleIdentifier)
-            let matchedProfile = assignedProfile ?? ProfileManager.shared.matchingProfile(for: context.targetBundleIdentifier, certificate: certificate)
+            let matchedProfile = assignedProfile ?? ProfileManager.shared.matchingProfile(for: context.targetBundleIdentifier, certificate: certificate.x509)
             if let profile = matchedProfile {
                 context.overrideProvisioningProfile = profile
                 context.appendTeamID = false
@@ -52,7 +57,7 @@ final class UserCustomizationOperation: BasePipelineOperation<InstallAppOperatio
             let authTeam = try? await AuthManager.shared.getAuthenticatedTeam()
             let teamID = authTeam?.identifier ?? ""
             debugLog("[UserCustomizationOperation] targetBundleIdentifier='\(context.targetBundleIdentifier)', authTeamID='\(teamID)', appendTeamID=\(context.appendTeamID)")
-            guard !teamID.isEmpty || context.overrideProvisioningProfile != nil else {
+            guard !teamID.isEmpty || usingImportedP12 || context.overrideProvisioningProfile != nil else {
                 debugLog("[UserCustomizationOperation] FAILED: no authenticated team and no imported profile")
                 throw OperationError.notAuthenticated
             }
@@ -230,7 +235,7 @@ final class UserCustomizationOperation: BasePipelineOperation<InstallAppOperatio
             }
         }
 
-        if UserDefaults.standard.customizeProvisioningProfile {
+        if !context.useActiveCertificateForInstall && UserDefaults.standard.customizeProvisioningProfile {
             self.setProgress(95)
             let effectiveBundleID = context.customBundleIdentifier ?? context.targetBundleIdentifier
             let choice = try await handler.resolveProvisioningProfileCustomization(
@@ -240,7 +245,6 @@ final class UserCustomizationOperation: BasePipelineOperation<InstallAppOperatio
             switch choice {
             case .profile(let profile):
                 context.overrideProvisioningProfile = profile
-                ProfileManager.shared.assignProfile(uuid: profile.uuid, for: effectiveBundleID)
             case .defaultProfile, .none:
                 break
             }

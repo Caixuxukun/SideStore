@@ -10,6 +10,19 @@ struct SigningProfileRulesTests {
     }
 
     static func main() throws {
+        let requested = "com.example.app"
+        for (candidates, expected) in [
+            (["*", "com.example.*", requested], requested),
+            (["com.*", "com.example.*", "*", "com.other.app"], "com.example.*"),
+            (["com.other.app", "com.other.app"], "com.other.app")
+        ] {
+            let selected = try SigningProfileRules.automaticProfileID(for: requested, candidates: candidates)
+            assert(selected == expected)
+        }
+        for candidates in [[], ["com.other.*"], ["com.a", "com.b"]] {
+            rejects { _ = try SigningProfileRules.automaticProfileID(for: requested, candidates: candidates) }
+        }
+
         let host = "com.kdt.livecontainer.ABC123"
         assert(SigningProfileRules.canOpenIPAInPlace(bundleID: host, applicationID: "PREFIX." + host))
         assert(SigningProfileRules.canOpenIPAInPlace(bundleID: "com.SideStore.SideStore", applicationID: "TEAM.com.SideStore.SideStore"))

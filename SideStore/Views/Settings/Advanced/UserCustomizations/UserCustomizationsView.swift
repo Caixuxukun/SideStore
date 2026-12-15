@@ -932,7 +932,7 @@ struct UserCustomizationsView: View {
 
                 toggleRow(
                     title: "Customize Provisioning Profile",
-                    subtitle: "Prompt to select a provisioning profile before installing",
+                    subtitle: "Choose a profile before installation. When off, an imported P12 uses a matching imported profile. Apple ID certificates use automatic provisioning.",
                     isOn: Binding(
                         get: { customizeProvisioningProfile },
                         set: { newValue in
@@ -945,8 +945,8 @@ struct UserCustomizationsView: View {
                 divider
                 
                 toggleRow(
-                    title: "匹配描述文件",
-                    subtitle: "P12 签名时使用描述文件的固定 Bundle ID。通配符保留兼容的 ID。同一固定 ID 再次安装可能覆盖已有应用。",
+                    title: "Match Provisioning Profile",
+                    subtitle: "Use the profile’s fixed Bundle ID for P12 signing. Wildcards keep compatible IDs. Reusing an ID may replace an installed app.",
                     isOn: $matchImportedProfileID
                 )
 

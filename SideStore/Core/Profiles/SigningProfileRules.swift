@@ -26,6 +26,22 @@ enum SigningProfileRules {
         return identifier.hasPrefix(prefix) && identifier.count > prefix.count
     }
 
+    /// Candidates have already been filtered by certificate and expiration.
+    static func automaticProfileID(for bundleID: String, candidates: [String]) throws -> String {
+        if candidates.contains(bundleID) { return bundleID }
+        if let pattern = candidates.filter({ matches($0, bundleID) }).max(by: { $0.count < $1.count }) {
+            return pattern
+        }
+        let fixed = Set(candidates.filter { !$0.contains("*") && !$0.isEmpty })
+        guard let id = fixed.first else {
+            throw InvalidProfile(reason: "Import a valid provisioning profile for the selected P12 and Bundle ID.")
+        }
+        guard fixed.count == 1 else {
+            throw InvalidProfile(reason: "Multiple fixed IDs are available for this P12. Enable Customize Provisioning Profile to select one.")
+        }
+        return try matchedID(profileID: id, requestedID: bundleID)
+    }
+
     static func bundleIdentifier(profileID: String, requestedID: String) throws -> String {
         guard matches(profileID, requestedID) else {
             throw InvalidProfile(reason: "Profile '\(profileID)' does not allow bundle ID '\(requestedID)'. Select a matching profile or customize the app's bundle ID.")

@@ -189,19 +189,19 @@ public final class ProfileManager: @unchecked Sendable {
         return getMatchingCertificate(for: profile) != nil && profile.expirationDate > Date()
     }
 
-    func contains(_ certificate: ALTCertificate, in profile: ALTProvisioningProfile) -> Bool {
+    func contains(_ certificate: ALTX509Certificate, in profile: ALTProvisioningProfile) -> Bool {
         guard let certificateData = certificate.data else { return false }
         return profile.certificates.contains { $0.data == certificateData }
     }
 
     func validate(_ profile: ALTProvisioningProfile,
-                  certificate: ALTCertificate,
+                  certificate: ALTX509Certificate,
                   bundleID: String,
                   allowBundleIDMismatch: Bool = false) throws {
         guard profile.expirationDate > Date() else {
             throw OperationError.missingProvisioningProfile(reason: "Imported profile '\(profile.name)' has expired.")
         }
-        guard certificate.x509.expiryDate > Date() else {
+        guard certificate.expiryDate > Date() else {
             throw OperationError.certificateExpired(appName: bundleID)
         }
         guard contains(certificate, in: profile) else {
@@ -214,7 +214,7 @@ public final class ProfileManager: @unchecked Sendable {
         }
     }
 
-    func matchingProfile(for bundleID: String, certificate: ALTCertificate) -> ALTProvisioningProfile? {
+    func matchingProfile(for bundleID: String, certificate: ALTX509Certificate) -> ALTProvisioningProfile? {
         getAllLocalProfiles()
             .filter { (try? validate($0, certificate: certificate, bundleID: bundleID)) != nil }
             .sorted {
@@ -224,6 +224,20 @@ public final class ProfileManager: @unchecked Sendable {
                 if $0.expirationDate != $1.expirationDate { return $0.expirationDate > $1.expirationDate }
                 return $0.uuid.uuidString < $1.uuid.uuidString
             }.first
+    }
+
+    func automaticProfile(for bundleID: String, certificate: ALTX509Certificate) throws -> ALTProvisioningProfile {
+        let candidates = getAllLocalProfiles().filter {
+            $0.expirationDate > Date() && contains(certificate, in: $0)
+        }
+        let id = try SigningProfileRules.automaticProfileID(for: bundleID, candidates: candidates.map { $0.bundleIdentifier })
+        guard let profile = candidates.filter({ $0.bundleIdentifier == id }).sorted(by: {
+            if $0.expirationDate != $1.expirationDate { return $0.expirationDate > $1.expirationDate }
+            return $0.uuid.uuidString < $1.uuid.uuidString
+        }).first else {
+            throw OperationError.missingProvisioningProfile(reason: "No imported profile for '\(id)'.")
+        }
+        return profile
     }
 
     public func getAssignedProfile(for bundleIdentifier: String) -> ALTProvisioningProfile? {

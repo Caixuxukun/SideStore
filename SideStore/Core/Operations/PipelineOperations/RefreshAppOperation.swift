@@ -74,14 +74,17 @@ final class RefreshAppOperation: BasePipelineOperation<InstallAppOperationContex
               let installedApp = dbContext.object(with: mainApp.objectID) as? InstalledApp else {
             throw OperationError.invalidParameters("Could not find installed database record for '\(appBundle.name)'")
         }
-        installedApp.update(provisioningProfile: profiles.values.first!)
+        guard let mainProfile = profiles[self.context.targetBundleIdentifier] else {
+            throw OperationError.invalidParameters("Missing main provisioning profile.")
+        }
+        installedApp.update(provisioningProfile: mainProfile)
         
         if let certStatus = self.context.targetCertStatus {
             installedApp.certificateStatus = certStatus
         }
 
         for installedExtension in installedApp.appExtensions {
-            guard let provisioningProfile = profiles[installedExtension.bundleIdentifier] else { continue }
+            guard let provisioningProfile = profiles[installedExtension.resignedBundleIdentifier] ?? profiles[installedExtension.bundleIdentifier] else { continue }
             installedExtension.update(provisioningProfile: provisioningProfile)
         }
         return installedApp

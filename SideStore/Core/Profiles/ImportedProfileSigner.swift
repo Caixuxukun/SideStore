@@ -15,7 +15,7 @@ enum ImportedProfileSigner {
             guard let profile = profiles[bundle.bundleIdentifier] else {
                 throw OperationError.missingProvisioningProfile(reason: "No imported profile for '\(bundle.bundleIdentifier)'.")
             }
-            try ProfileManager.shared.validate(profile, certificate: certificate, bundleID: bundle.bundleIdentifier, allowBundleIDMismatch: true)
+            try ProfileManager.shared.validate(profile, certificate: certificate.x509, bundleID: bundle.bundleIdentifier, allowBundleIDMismatch: true)
             // Keep the app's own Bundle ID and embed the profile's application identifier, which is
             // what Feather-style installers do. iOS checks the entitlements against the profile.
             let entitlements = SigningProfileRules.profileEntitlements(profile.entitlements, bundleID: bundle.bundleIdentifier)

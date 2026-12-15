@@ -279,6 +279,9 @@ class InstallAppOperationContext: PipelineOperationContext
     var isCellularRefreshGroup: Bool = false
     var groupOperationsCount: Int = 1
 
+    var useActiveCertificateForInstall = false
+    var refreshCertificate: ALTX509Certificate?
+    var profileCertificate: ALTX509Certificate? { refreshCertificate ?? targetSigningCertificate?.x509 }
     var overrideSigningCertificate: ALTCertificate?
     let matchImportedProfileID = UserDefaults.standard.matchImportedProfileID
     var overrideProvisioningProfile: ALTProvisioningProfile?

@@ -201,6 +201,11 @@ public final class CertificateManager: @unchecked Sendable {
         return url
     }
 
+    // The certificate cache also contains portal certificates. Only P12 imports have this file.
+    func isImportedCertificate(_ serialNumber: String) -> Bool {
+        FileManager.default.fileExists(atPath: importedCertificateFileURL(serialNumber: serialNumber).path)
+    }
+
     private func importedCertificateFileURL(serialNumber: String) -> URL {
         importedCertificatesDirectory.appendingPathComponent("\(serialNumber).p12")
     }

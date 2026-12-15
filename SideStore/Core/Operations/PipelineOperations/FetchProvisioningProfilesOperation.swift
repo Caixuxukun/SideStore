@@ -35,7 +35,7 @@ class FetchProvisioningProfilesOperation: BasePipelineOperation<InstallAppOperat
         let appExtensions = targetAppBundle.appExtensions
 
         if let overrideProfile = self.context.overrideProvisioningProfile {
-            guard let certificate = self.context.targetSigningCertificate else {
+            guard let certificate = self.context.profileCertificate else {
                 throw OperationError.invalidParameters("An imported profile requires its matching .p12.")
             }
             try ProfileManager.shared.validate(overrideProfile, certificate: certificate, bundleID: effectiveBundleId, allowBundleIDMismatch: true)
@@ -182,7 +182,9 @@ class FetchProvisioningProfilesOperation: BasePipelineOperation<InstallAppOperat
                                           parentAppBundle: ALTApplication?,
                                           team: ALTTeam) async throws -> ALTProvisioningProfile {
         let parentID: String
-        if let preferredBundleID = await self.getPreferredBundleID(for: targetAppBundle, team: team) {
+        if context.refreshCertificate != nil {
+            parentID = context.targetBundleIdentifier
+        } else if let preferredBundleID = await self.getPreferredBundleID(for: targetAppBundle, team: team) {
             parentID = preferredBundleID
         } else if self.context.appendTeamID {
             parentID = "\(self.context.targetBundleIdentifier).\(team.identifier)"
@@ -224,8 +226,11 @@ class FetchProvisioningProfilesOperation: BasePipelineOperation<InstallAppOperat
         verboseLog(targetAppBundle.dumpMachOInfo())
         self.debugLog("[FetchProvisioningProfiles] Fetching provisioning profile from Apple for App ID \(groupAppID.bundleIdentifier)...")
         let profile = try await DeveloperPortalProxy.shared.downloadProvisioningProfile(for: groupAppID, deviceType: DeveloperPortalProxy.currentDeviceType, team: team)
-        if let certificate = self.context.targetSigningCertificate,
+        if let certificate = self.context.profileCertificate,
            !ProfileManager.shared.contains(certificate, in: profile) {
+            guard context.refreshCertificate == nil else {
+                throw OperationError.missingProvisioningProfile(reason: "The Apple profile does not authorize the installed certificate. Resign the app to change certificates.")
+            }
             // Apple only issues profiles for certificates that belong to the profile's team, so the
             // active certificate is missing from this profile. Third-party certificates are rejected
             // earlier in VerifyCertificateOperation; reaching this point means the account certificate

@@ -22,6 +22,58 @@ final class UpdateAppCertificateOperation: BasePipelineOperation<InstallAppOpera
         }
         try await super.executePreconditionCheck(parentProgress: parentProgress)
         
+        let profiles = ProfileManager.shared
+        if let original = context.refreshCertificate {
+            let id = context.targetBundleIdentifier
+            let assigned = profiles.getAssignedProfile(for: context.installedApp?.bundleIdentifier ?? id)
+            if let assigned, profiles.contains(original, in: assigned) {
+                // A renewed profile must authorize the same identity, including fixed-ID installs.
+                let profile = profiles.getAllLocalProfiles().first {
+                    $0.bundleIdentifier == assigned.bundleIdentifier && $0.expirationDate > assigned.expirationDate
+                        && profiles.contains(original, in: $0)
+                } ?? assigned
+                try profiles.validate(profile, certificate: original, bundleID: id, allowBundleIDMismatch: true)
+                context.overrideProvisioningProfile = profile
+            } else if CertificateManager.shared.isImportedCertificate(original.serialNumber) {
+                guard let profile = profiles.matchingProfile(for: id, certificate: original) else {
+                    throw OperationError.missingProvisioningProfile(reason: "Import the profile used to sign this app or resign it.")
+                }
+                context.overrideProvisioningProfile = profile
+            }
+            self.setProgress(100)
+            return
+        }
+
+        if context.useActiveCertificateForInstall {
+            guard let certificate = context.activeSigningCertificate else {
+                throw OperationError.invalidParameters("Select a signing certificate before installing.")
+            }
+            if CertificateManager.shared.isImportedCertificate(certificate.serialNumber) {
+                context.overrideProvisioningProfile = try profiles.automaticProfile(for: context.targetBundleIdentifier, certificate: certificate.x509)
+            } else {
+                context.overrideProvisioningProfile = nil
+            }
+        } else {
+            try resolveAssignedCertificate()
+        }
+
+        if let profile = self.context.overrideProvisioningProfile,
+           let certificate = self.context.targetSigningCertificate {
+            if context.matchImportedProfileID {
+                let target = try SigningProfileRules.matchedID(profileID: profile.bundleIdentifier,
+                                                              requestedID: context.targetBundleIdentifier)
+                if target != context.targetBundleIdentifier {
+                    context.customBundleIdentifier = target
+                }
+            }
+            try ProfileManager.shared.validate(profile, certificate: certificate.x509, bundleID: context.targetBundleIdentifier,
+                                               allowBundleIDMismatch: !context.matchImportedProfileID)
+            self.context.appendTeamID = false
+        }
+        self.setProgress(100)
+    }
+
+    private func resolveAssignedCertificate() throws {
         let targetBundleID = self.context.installedApp?.bundleIdentifier ?? self.context.targetBundleIdentifier
         let profileToUse = self.context.overrideProvisioningProfile ?? ProfileManager.shared.getAssignedProfile(for: targetBundleID)
 
@@ -47,22 +99,8 @@ final class UpdateAppCertificateOperation: BasePipelineOperation<InstallAppOpera
         
         if self.context.overrideProvisioningProfile == nil,
            let certificate = self.context.targetSigningCertificate,
-           let profile = ProfileManager.shared.matchingProfile(for: self.context.targetBundleIdentifier, certificate: certificate) {
+           let profile = ProfileManager.shared.matchingProfile(for: self.context.targetBundleIdentifier, certificate: certificate.x509) {
             self.context.overrideProvisioningProfile = profile
         }
-        if let profile = self.context.overrideProvisioningProfile,
-           let certificate = self.context.targetSigningCertificate {
-            if context.matchImportedProfileID {
-                let target = try SigningProfileRules.matchedID(profileID: profile.bundleIdentifier,
-                                                              requestedID: context.targetBundleIdentifier)
-                if target != context.targetBundleIdentifier {
-                    context.customBundleIdentifier = target
-                }
-            }
-            try ProfileManager.shared.validate(profile, certificate: certificate, bundleID: context.targetBundleIdentifier,
-                                               allowBundleIDMismatch: !context.matchImportedProfileID)
-            self.context.appendTeamID = false
-        }
-        self.setProgress(100)
     }
 }
