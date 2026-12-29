@@ -74,7 +74,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: LiveContainer/LiveContainer
-          ref: 5c4900e1f20d802c043646f55c93c66dcd131db0
+          ref: 527ea7ec64b4a2ac9de4016cc7d20969a32e81f1
           submodules: recursive
           path: lc
           persist-credentials: false
