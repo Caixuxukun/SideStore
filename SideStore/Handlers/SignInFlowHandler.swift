@@ -101,7 +101,16 @@ class SignInFlowHandler: AnyObject, SignInHandler, AnisetteServerHandler {
     }
 
     @MainActor
+    func showSignInAttempt(_ number: Int) async {
+        guard number > 1 else { return }
+        self.presentedAuthVC?.navigationItem.prompt = String(
+            format: NSLocalizedString("Attempt %d. This can take a few minutes.", comment: ""), number
+        )
+    }
+
+    @MainActor
     func handleSignInResult(_ result: Result<(ALTAccount, ALTAppleAPISession), Error>) async {
+        self.presentedAuthVC?.navigationItem.prompt = nil
         if let completionHandler = self.activeAuthCompletionHandler {
             self.activeAuthCompletionHandler = nil
             switch result {

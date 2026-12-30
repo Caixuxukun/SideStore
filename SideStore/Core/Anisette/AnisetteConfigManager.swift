@@ -169,6 +169,24 @@ public actor AnisetteConfigManager {
         }
     }
 
+    public func makeRequestHeaders(client: SignInClient) -> AnisetteRequestHeaders {
+        makeRequestHeaders().with {
+            $0.clientInfo = client.clientInfo
+            $0.userAgent = client.userAgent
+        }
+    }
+
+    /// The client set by hand, nil when sign-in is free to choose one.
+    public func customClient() -> SignInClient? {
+        let config = loadConfig()
+        let client = SignInClient(clientInfo: config.clientInfo, userAgent: config.userAgent)
+        // The settings screen saves the values it was opened with, so an unchanged one is not a choice.
+        if client.clientInfo == SignInClient.currentMac.clientInfo || client.clientInfo == signInClient?.clientInfo {
+            return nil
+        }
+        return client
+    }
+
     public func makeRequestHeaders() -> AnisetteRequestHeaders {
         let config = loadConfig()
         return AnisetteRequestHeaders().with {
