@@ -1,0 +1,82 @@
+# Manual builds only. Keep the LC and dylibify revisions in the GitHub workflow.
+workflows:
+  ipa-m2:
+    name: SideStore + LC (M2 - personal free minutes eligible)
+    instance_type: mac_mini_m2
+    max_build_duration: 90
+    environment: &apple
+      xcode: latest
+    scripts: &build_ipas
+      - name: Prepare Apple toolchain and pinned sources
+        script: |
+          #!/bin/bash
+          set -euo pipefail
+          cd "$CM_BUILD_DIR"
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          git submodule sync --recursive
+          git submodule update --init --recursive --jobs 4
+          export HOMEBREW_NO_AUTO_UPDATE=1
+          if ! command -v ldid >/dev/null || ! command -v xcbeautify >/dev/null; then
+            bash scripts/ci/install-packaging-tools.sh xcbeautify
+          fi
+          python3 - <<'PY'
+          import pathlib, re, subprocess
+          workflow = pathlib.Path(".github/workflows/build-third-party-ipa.yml").read_text()
+          for repo, path in [("LiveContainer", "lc"), ("dylibify", "dylibify-src")]:
+              pattern = r"repository: LiveContainer/" + repo + r"\s+ref: ([0-9a-f]{40})\s"
+              pins = re.findall(pattern, workflow)
+              if len(pins) != 1:
+                  raise SystemExit(f"Expected one pinned GitHub revision for {repo}")
+              subprocess.run(["git", "init", "-q", path], check=True)
+              def git(*args):
+                  subprocess.run(["git", "-C", path, *args], check=True)
+              git("remote", "add", "origin", f"https://github.com/LiveContainer/{repo}.git")
+              git("fetch", "--no-tags", "--depth=1", "origin", pins[0])
+              git("checkout", "--detach", pins[0])
+              if repo == "LiveContainer":
+                  git("submodule", "update", "--init", "--recursive", "--jobs", "4")
+          PY
+          (cd dylibify-src && bash -e make.sh)
+          mkdir -p build/logs
+      - name: Archive and package SideStore
+        script: |
+          #!/bin/bash
+          set -euo pipefail
+          cd "$CM_BUILD_DIR"
+          make -B build 2>&1 | tee build/logs/sidestore.log | xcbeautify
+          make fakesign
+          make ipa
+          unzip -tq SideStore.ipa
+          shasum -a 256 SideStore.ipa > SideStore.ipa.sha256
+      - name: Embed this SideStore build in LiveContainer
+        script: |
+          #!/bin/bash
+          set -euo pipefail
+          cd "$CM_BUILD_DIR"
+          shasum -a 256 -c SideStore.ipa.sha256
+          export GITHUB_WORKSPACE="$CM_BUILD_DIR"
+          cd lc
+          export scheme=LiveContainer archive_path=archive
+          xcodebuild archive -archivePath "$archive_path" -scheme "$scheme" \
+            -project LiveContainer.xcodeproj -sdk iphoneos -arch arm64 -configuration Release \
+            2>&1 | tee ../build/logs/livecontainer.log | xcbeautify
+          python3 ../scripts/ci/package_livecontainer.py > package-local.sh
+          bash -e package-local.sh
+          unzip -tq LiveContainer+SideStore.ipa
+          unzip -p LiveContainer+SideStore.ipa Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/SideStore > embedded
+          test -s embedded
+          shasum -a 256 LiveContainer+SideStore.ipa > LiveContainer+SideStore.ipa.sha256
+    artifacts: &outputs
+      - SideStore.ipa
+      - SideStore.ipa.sha256
+      - lc/LiveContainer+SideStore.ipa
+      - lc/LiveContainer+SideStore.ipa.sha256
+      - build/logs/*.log
+  ipa-m4:
+    name: SideStore + LC (M4 - PAID, 40 min limit)
+    instance_type: mac_mini_m4
+    max_build_duration: 40
+    environment: *apple
+    scripts: *build_ipas
+    artifacts: *outputs
