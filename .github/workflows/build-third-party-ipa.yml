@@ -5,12 +5,19 @@ on:
     paths-ignore: ['docs/**', '**.md']
   workflow_dispatch:
     inputs:
+      use_self_hosted:
+        description: "Use my Mac mini (ss-mini, overrides Intel)"
+        type: boolean
+        default: false
       use_intel:
         description: "使用 Intel 构建两个 IPA（ARM 排队时勾选）"
         type: boolean
         default: false
   workflow_call:
     inputs:
+      use_self_hosted:
+        type: boolean
+        default: false
       use_intel:
         type: boolean
         default: false
@@ -23,7 +30,7 @@ jobs:
   build-ipa:
     outputs:
       source_sha: ${{ steps.source.outputs.commit }}
-    runs-on: ${{ (inputs.use_intel || (github.event_name == 'push' && contains(github.event.head_commit.message, '[intel]'))) && 'macos-15-intel' || 'macos-latest' }}
+    runs-on: ${{ github.event_name == 'workflow_dispatch' && inputs.use_self_hosted && fromJSON('["self-hosted","macOS","ARM64","ss-mini"]') || (inputs.use_intel || (github.event_name == 'push' && contains(github.event.head_commit.message, '[intel]'))) && 'macos-15-intel' || 'macos-latest' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -31,10 +38,26 @@ jobs:
         with:
           ref: ${{ inputs.source_ref || github.sha }}
           submodules: recursive
+      - name: Check Mac mini build tools
+        if: github.event_name == 'workflow_dispatch' && inputs.use_self_hosted
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+          echo "/opt/homebrew/bin" >> "$GITHUB_PATH"
+          echo "/usr/local/bin" >> "$GITHUB_PATH"
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          command -v brew || { echo "::error::Install Homebrew on the Mac mini first."; exit 1; }
+          for tool in ldid xcbeautify; do
+            command -v "$tool" || brew install "$tool"
+          done
       - uses: maxim-lobanov/setup-xcode@v1
+        if: github.event_name != 'workflow_dispatch' || !inputs.use_self_hosted
         with:
           xcode-version: latest-stable
       - name: Install packaging tools
+        if: github.event_name != 'workflow_dispatch' || !inputs.use_self_hosted
         run: bash scripts/ci/install-packaging-tools.sh xcbeautify
       - name: Build and package IPA
         shell: bash
@@ -65,7 +88,7 @@ jobs:
 
   build-livecontainer:
     needs: build-ipa
-    runs-on: ${{ (inputs.use_intel || (github.event_name == 'push' && contains(github.event.head_commit.message, '[intel]'))) && 'macos-15-intel' || 'macos-latest' }}
+    runs-on: ${{ github.event_name == 'workflow_dispatch' && inputs.use_self_hosted && fromJSON('["self-hosted","macOS","ARM64","ss-mini"]') || (inputs.use_intel || (github.event_name == 'push' && contains(github.event.head_commit.message, '[intel]'))) && 'macos-15-intel' || 'macos-latest' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -87,14 +110,31 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: SideStore-third-party-signing
+      - name: Check Mac mini build tools
+        if: github.event_name == 'workflow_dispatch' && inputs.use_self_hosted
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+          echo "/opt/homebrew/bin" >> "$GITHUB_PATH"
+          echo "/usr/local/bin" >> "$GITHUB_PATH"
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          command -v brew || { echo "::error::Install Homebrew on the Mac mini first."; exit 1; }
+          for tool in ldid xcbeautify; do
+            command -v "$tool" || brew install "$tool"
+          done
       - uses: maxim-lobanov/setup-xcode@v1
+        if: github.event_name != 'workflow_dispatch' || !inputs.use_self_hosted
         with:
           xcode-version: latest-stable
+      - name: Install LC packaging tools
+        if: github.event_name != 'workflow_dispatch' || !inputs.use_self_hosted
+        run: bash scripts/ci/install-packaging-tools.sh
       - name: Archive LiveContainer and embed this run's SideStore
         shell: bash
         run: |
           shasum -a 256 -c SideStore.ipa.sha256
-          bash scripts/ci/install-packaging-tools.sh
           (cd dylibify-src && bash -e make.sh)
           cd lc
           export scheme=LiveContainer archive_path=archive
