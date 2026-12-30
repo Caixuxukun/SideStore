@@ -62,9 +62,6 @@ final class SignInOperation: BaseStandaloneOperation<StandaloneOperationContext,
         """)
     }
 
-    private func getAnisetteData() async throws -> ALTAnisetteData {
-        try await AnisetteProvider.fetch(handler: self.anisetteServerHandler)
-    }
     
     // Main Pipeline Execution
     override func execute(parentProgress: Progress?) async throws -> SignInResult {
@@ -137,6 +134,7 @@ final class SignInOperation: BaseStandaloneOperation<StandaloneOperationContext,
                 return (account, session)
             } catch {
                 self.debugLog("[SignInOperation] authenticationLoop: Attempt failed with error: \(error)")
+                if await handler.isSignInCancelled() { throw OperationError.cancelled }
                 await handler.handleSignInResult(.failure(error))
             }
         }
@@ -145,12 +143,31 @@ final class SignInOperation: BaseStandaloneOperation<StandaloneOperationContext,
     private func signIn(appleID: String, password: String) async throws -> (ALTAccount, ALTAppleAPISession) {
         self.appleIDEmailAddress = appleID
         
-        let anisetteData = try await self.getAnisetteData()
-        let handler = self.signInHandler
+        // Resolve the configured provider before submitting credentials once.
+        try await self.checkSignInCancelled()
+        let anisetteData = try await AnisetteProvider.fetch(handler: self.anisetteServerHandler)
+        try await self.checkSignInCancelled()
+        let (account, session) = try await self.authenticate(appleID: appleID, password: password, anisetteData: anisetteData)
+        AnisetteConfigManager.shared.signInClient = SignInClient(clientInfo: anisetteData.clientInfo, userAgent: anisetteData.userAgent)
+
+        AuthManager.shared.adsid = session.dsid
+        AuthManager.shared.xcodeToken = session.authToken
+        AuthManager.shared.currentAppleID = appleID
+        AuthManager.shared.password = password
         
+        return (account, session)
+    }
+
+    private func checkSignInCancelled() async throws {
+        let cancelled = await self.signInHandler.isSignInCancelled()
+        if self.isCancelled || cancelled { throw CancellationError() }
+    }
+
+    private func authenticate(appleID: String, password: String, anisetteData: ALTAnisetteData) async throws -> (ALTAccount, ALTAppleAPISession) {
+        let handler = self.signInHandler
         let xcodeVersion = await AnisetteConfigManager.shared.resolvedXcodeVersion()
 
-        let (account, session) = try await AuthManager.shared.signIn(
+        return try await AuthManager.shared.signIn(
             appleID: appleID,
             password: password,
             anisetteData: anisetteData,
@@ -162,15 +179,7 @@ final class SignInOperation: BaseStandaloneOperation<StandaloneOperationContext,
                 try await handler.verificationCode(for: request)
             }
         )
-        
-        AuthManager.shared.adsid = session.dsid
-        AuthManager.shared.xcodeToken = session.authToken
-        AuthManager.shared.currentAppleID = appleID
-        AuthManager.shared.password = password
-        
-        return (account, session)
     }
-
 
     private func provision(team: ALTTeam,
                            session: ALTAppleAPISession,

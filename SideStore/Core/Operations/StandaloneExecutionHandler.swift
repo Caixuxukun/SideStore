@@ -29,6 +29,7 @@ protocol SignInHandler: AnyObject, CertificateProvisioningHandler, DeviceProvisi
     func verificationCode(for request: TwoFactorRequest) async throws -> TwoFactorResponse
     func accountRepair(url: URL, message: String) async -> AccountRepairDecision
     func handleSignInResult(_ result: Result<(ALTAccount, ALTAppleAPISession), Error>) async
+    func isSignInCancelled() async -> Bool
     
     func resolveTeam(_ teams: [ALTTeam]) async throws -> ALTTeam
     func resolveProvisioningError(_ error: Error) async -> ProvisioningErrorDecision

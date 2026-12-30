@@ -21,14 +21,10 @@ enum AnisetteProvider {
     }
 
     private static func fetchRemote(handler: AnisetteServerHandler? = nil) async throws -> ALTAnisetteData {
-        let serverUrlStrings = await AnisetteServersManager.shared.getActiveServerURLs()
-        let servers = serverUrlStrings.compactMap { URL(string: $0) }
+        let servers = await signInServers()
         guard !servers.isEmpty else {
             throw AnisetteError.noServersConfigured
         }
-
-        let lastServer = UserDefaults.standard.menuAnisetteURL
-        let startIndex = servers.firstIndex(where: { $0.absoluteString == lastServer }) ?? 0
 
         let provider = SideSign.AnisetteDataManager.shared
         let existingBlob = AnisetteConfigManager.shared.anisetteAdiBlob.flatMap { Data(base64Encoded: $0) }
@@ -36,8 +32,7 @@ enum AnisetteProvider {
         let headers = await AnisetteConfigManager.shared.makeRequestHeaders()
 
         let (anisetteData, newAdiBlob) = try await provider.fetchAnisetteDataWithFailover(
-            servers: UserDefaults.standard.disableAnisetteRotation ? [servers[startIndex]] : servers,
-            startIndex: startIndex,
+            servers: servers,
             identifier: identifier,
             existingAdiBlob: existingBlob,
             headers: headers,
@@ -68,5 +63,27 @@ enum AnisetteProvider {
         }
 
         return anisetteData
+    }
+
+    /// Servers in the order sign-in asks them.
+    private static func signInServers() async -> [URL] {
+        var active = await AnisetteServersManager.shared.getActiveServerURLs()
+        if active.isEmpty {
+            // The list is not synced at launch while On-Device Anisette is on.
+            _ = try? await AnisetteServersManager.shared.syncWithRemote()
+            active = await AnisetteServersManager.shared.getActiveServerURLs()
+        }
+        let preferred = AppConstants.Anisette.Servers.preferredForSignIn
+        if active.isEmpty { active = preferred }
+
+        let selected = UserDefaults.standard.menuAnisetteURL
+        if UserDefaults.standard.disableAnisetteRotation, let url = URL(string: selected) {
+            return [url]
+        }
+
+        let ordered = active.filter { $0 == selected }
+            + preferred.filter { $0 != selected && active.contains($0) }
+            + active.filter { $0 != selected && !preferred.contains($0) }
+        return ordered.compactMap { URL(string: $0) }
     }
 }

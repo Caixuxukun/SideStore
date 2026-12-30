@@ -130,8 +130,10 @@ public actor AnisetteConfigManager {
             return config
         }()
 
-        let resolvedClientInfo   = (udClientInfo?.isEmpty == false ? udClientInfo : fileConfig?.clientInfo) ?? AppConstants.Anisette.defaultClientInfo
-        let resolvedUserAgent    = (udUserAgent?.isEmpty == false ? udUserAgent : fileConfig?.userAgent) ?? AppConstants.Anisette.defaultUserAgent
+        let signedInAs = signInClient ?? .currentMac
+        // Overrides saved before November 2026 can still hold the "<macOS;" spelling Apple now refuses.
+        let resolvedClientInfo   = SignInClient.normalize((udClientInfo?.isEmpty == false ? udClientInfo : fileConfig?.clientInfo) ?? signedInAs.clientInfo)
+        let resolvedUserAgent    = (udUserAgent?.isEmpty == false ? udUserAgent : fileConfig?.userAgent) ?? signedInAs.userAgent
         let resolvedDeviceID     = (udDeviceID?.isEmpty == false ? udDeviceID : fileConfig?.customDeviceID)
         let resolvedLocalUserID  = (udLocalUserID?.isEmpty == false ? udLocalUserID : fileConfig?.customLocalUserID)
         let resolvedLocale       = (udLocale?.isEmpty == false ? udLocale : fileConfig?.customLocale)
@@ -151,6 +153,20 @@ public actor AnisetteConfigManager {
             customSerialNumber: resolvedSerialNumber,
             customRoutingInfo: resolvedRoutingInfo
         )
+    }
+
+    /// The client the current identity signed in as, nil before the first sign-in.
+    public nonisolated var signInClient: SignInClient? {
+        get {
+            let ud = UserDefaults.standard
+            guard let info = ud.signInAnisetteClientInfo, !info.isEmpty,
+                  let agent = ud.signInAnisetteUserAgent, !agent.isEmpty else { return nil }
+            return SignInClient(clientInfo: info, userAgent: agent)
+        }
+        set {
+            UserDefaults.standard.signInAnisetteClientInfo = newValue?.clientInfo
+            UserDefaults.standard.signInAnisetteUserAgent = newValue?.userAgent
+        }
     }
 
     public func makeRequestHeaders() -> AnisetteRequestHeaders {
@@ -255,6 +271,7 @@ public actor AnisetteConfigManager {
         ud.customAnisetteXcodeVersion = nil
         ud.customAnisetteSerialNumber = nil
         ud.customAnisetteRoutingInfo  = nil
+        signInClient = nil
         deleteConfigFile()
 
         let config = AnisetteConfig(

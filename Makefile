@@ -189,6 +189,12 @@ ifneq ($(strip $(BUNDLE_ID_SUFFIX)),)
 COMMON_BUILD_SETTINGS += BUNDLE_ID_SUFFIX=$(BUNDLE_ID_SUFFIX)
 endif
 
+.PHONY: prepare-sidesign
+prepare-sidesign:
+	@bash scripts/ci/prepare-sidesign.sh
+
+build build-and-test build-tests: prepare-sidesign
+
 build:
 	@echo ">>>>>>>>> BUILD_CONFIG is set to '$(BUILD_CONFIG)', Building for $(BUILD_CONFIG) mode! <<<<<<<<<<"
 	@echo ""

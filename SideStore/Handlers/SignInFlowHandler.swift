@@ -17,6 +17,7 @@ class SignInFlowHandler: AnyObject, SignInHandler, AnisetteServerHandler {
     private var credentialsContinuation: CheckedContinuation<(String, String), Error>?
     private var activeAuthCompletionHandler: ((Result<(ALTAccount, ALTAppleAPISession), Error>) -> Void)?
     var showsDoItLater: Bool = false
+    private var signInCancelled = false
     
     private lazy var navigationController: UINavigationController = {
         let storyboard = UIStoryboard(name: "Authentication", bundle: nil)
@@ -72,6 +73,7 @@ class SignInFlowHandler: AnyObject, SignInHandler, AnisetteServerHandler {
                 guard let self = self else { return }
                 if result == nil {
                     // Cancelled
+                    self.signInCancelled = true
                     if let credsContinuation = self.credentialsContinuation {
                         self.credentialsContinuation = nil
                         credsContinuation.resume(throwing: OperationError.cancelled)
@@ -93,6 +95,11 @@ class SignInFlowHandler: AnyObject, SignInHandler, AnisetteServerHandler {
         }
     }
     
+    @MainActor
+    func isSignInCancelled() async -> Bool {
+        return self.signInCancelled
+    }
+
     @MainActor
     func handleSignInResult(_ result: Result<(ALTAccount, ALTAppleAPISession), Error>) async {
         if let completionHandler = self.activeAuthCompletionHandler {
